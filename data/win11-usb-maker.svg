@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#1e6bd6"/>
+      <stop offset="100%" stop-color="#0f4799"/>
+    </linearGradient>
+    <linearGradient id="usbBody" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#f4f7fb"/>
+      <stop offset="100%" stop-color="#dce5f2"/>
+    </linearGradient>
+    <linearGradient id="plug" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#d0dae8"/>
+      <stop offset="100%" stop-color="#a8b8cc"/>
+    </linearGradient>
+  </defs>
+  <!-- Rounded App Tile -->
+  <rect x="8" y="8" width="112" height="112" rx="24" fill="url(#bg)"/>
+  <!-- USB Plug (top) -->
+  <rect x="46" y="20" width="36" height="22" rx="4" fill="url(#plug)"/>
+  <rect x="53" y="26" width="7" height="8" rx="1.5" fill="#4f6480"/>
+  <rect x="68" y="26" width="7" height="8" rx="1.5" fill="#4f6480"/>
+  <!-- USB Body -->
+  <rect x="34" y="38" width="60" height="68" rx="12" fill="url(#usbBody)"/>
+  <!-- Windows 11 4-pane emblem inside USB body -->
+  <rect x="46" y="52" width="16" height="16" rx="2.5" fill="#1b74e4"/>
+  <rect x="66" y="52" width="16" height="16" rx="2.5" fill="#1b74e4"/>
+  <rect x="46" y="72" width="16" height="16" rx="2.5" fill="#1b74e4"/>
+  <rect x="66" y="72" width="16" height="16" rx="2.5" fill="#1b74e4"/>
+</svg>

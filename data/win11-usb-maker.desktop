@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Win11 USB Maker
+GenericName=Windows 11 Bootable USB Creator
+Comment=Create a bootable Windows 11 USB drive from an ISO image
+Exec=win11-usb-maker
+Icon=win11-usb-maker
+Terminal=false
+Categories=System;Utility;GTK;
+Keywords=windows;win11;iso;usb;bootable;flash;stick;
+StartupNotify=true
