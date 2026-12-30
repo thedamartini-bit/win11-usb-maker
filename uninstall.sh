@@ -9,6 +9,8 @@ echo "==> Removing Win11 USB Maker..."
 rm -rf /usr/local/lib/win11-usb-maker
 rm -f /usr/local/bin/win11-usb-maker
 rm -f /usr/local/share/applications/win11-usb-maker.desktop
+rm -f /usr/local/share/applications/com.win11usbmaker.app.desktop
+rm -f /usr/local/share/metainfo/com.win11usbmaker.app.metainfo.xml
 rm -f /usr/local/share/icons/hicolor/scalable/apps/win11-usb-maker.svg
 rm -f /usr/local/share/icons/hicolor/128x128/apps/win11-usb-maker.png
 rm -f /usr/share/polkit-1/actions/com.win11usbmaker.policy

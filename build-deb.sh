@@ -3,7 +3,7 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PKG_NAME="win11-usb-maker"
-VERSION="1.0.0"
+VERSION="1.1.0"
 ARCH="all"
 BUILD_ROOT="$(mktemp -d)"
 PKG_DIR="${BUILD_ROOT}/${PKG_NAME}_${VERSION}_${ARCH}"
@@ -16,6 +16,7 @@ mkdir -p \
     "${PKG_DIR}/usr/lib/${PKG_NAME}/win11_usb_maker" \
     "${PKG_DIR}/usr/lib/${PKG_NAME}/data" \
     "${PKG_DIR}/usr/share/applications" \
+    "${PKG_DIR}/usr/share/metainfo" \
     "${PKG_DIR}/usr/share/icons/hicolor/scalable/apps" \
     "${PKG_DIR}/usr/share/icons/hicolor/128x128/apps" \
     "${PKG_DIR}/usr/share/polkit-1/actions"
@@ -28,7 +29,8 @@ install -m 644 "${SCRIPT_DIR}/data/win11-usb-maker.svg" "${PKG_DIR}/usr/lib/${PK
 install -m 644 "${SCRIPT_DIR}/data/win11-usb-maker.png" "${PKG_DIR}/usr/lib/${PKG_NAME}/data/win11-usb-maker.png"
 
 install -m 755 "${SCRIPT_DIR}/win11-usb-maker" "${PKG_DIR}/usr/bin/win11-usb-maker"
-install -m 644 "${SCRIPT_DIR}/data/win11-usb-maker.desktop" "${PKG_DIR}/usr/share/applications/win11-usb-maker.desktop"
+install -m 644 "${SCRIPT_DIR}/data/win11-usb-maker.desktop" "${PKG_DIR}/usr/share/applications/com.win11usbmaker.app.desktop"
+install -m 644 "${SCRIPT_DIR}/data/com.win11usbmaker.app.metainfo.xml" "${PKG_DIR}/usr/share/metainfo/com.win11usbmaker.app.metainfo.xml"
 install -m 644 "${SCRIPT_DIR}/data/win11-usb-maker.svg" "${PKG_DIR}/usr/share/icons/hicolor/scalable/apps/win11-usb-maker.svg"
 install -m 644 "${SCRIPT_DIR}/data/win11-usb-maker.png" "${PKG_DIR}/usr/share/icons/hicolor/128x128/apps/win11-usb-maker.png"
 install -m 644 "${SCRIPT_DIR}/data/com.win11usbmaker.policy" "${PKG_DIR}/usr/share/polkit-1/actions/com.win11usbmaker.policy"

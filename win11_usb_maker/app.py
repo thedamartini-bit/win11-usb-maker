@@ -1,8 +1,9 @@
 #!/usr/bin/python3
-"""Native GTK 3 desktop application for creating bootable Windows 11 USB sticks on Linux Mint."""
+"""Native GTK 3 desktop application for creating bootable Windows 11 USB sticks on Fedora & Linux."""
 
 from __future__ import annotations
 
+import argparse
 import json
 import os
 import shutil
@@ -21,7 +22,14 @@ from gi.repository import Gdk, GdkPixbuf, Gio, GLib, Gtk, Pango  # noqa: E402
 if __package__ in (None, ""):
     sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from win11_usb_maker import APP_ID, APP_NAME, __version__  # noqa: E402
+from win11_usb_maker import (  # noqa: E402
+    APP_ID,
+    APP_NAME,
+    __version__,
+    format_install_hint,
+    get_distro_name,
+    is_wayland_session,
+)
 from win11_usb_maker.disks import UsbDrive, format_bytes, list_usb_drives  # noqa: E402
 
 
@@ -44,7 +52,7 @@ APP_CSS = b"""
 }
 .win11-warning {
     font-size: 8.8pt;
-    color: #c05600;
+    color: #d97706;
 }
 .win11-primary-btn {
     font-weight: 700;
@@ -69,8 +77,11 @@ def _find_icon_path() -> str | None:
         here / "data" / "win11-usb-maker.svg",
         Path("/usr/share/icons/hicolor/128x128/apps/win11-usb-maker.png"),
         Path("/usr/share/icons/hicolor/scalable/apps/win11-usb-maker.svg"),
+        Path("/usr/share/win11-usb-maker/data/win11-usb-maker.png"),
+        Path("/usr/share/win11-usb-maker/data/win11-usb-maker.svg"),
         Path("/usr/local/share/icons/hicolor/128x128/apps/win11-usb-maker.png"),
         Path("/usr/local/share/icons/hicolor/scalable/apps/win11-usb-maker.svg"),
+        Path("/usr/local/share/win11-usb-maker/data/win11-usb-maker.png"),
     ]
     for path in candidates:
         if path.is_file():
@@ -83,14 +94,18 @@ def _find_writer_script() -> str:
 
 
 class Win11UsbWindow(Gtk.ApplicationWindow):
-    def __init__(self, app: Gtk.Application) -> None:
+    def __init__(self, app: Gtk.Application, initial_iso: str | None = None) -> None:
         super().__init__(application=app, title=APP_NAME)
-        self.set_default_size(490, -1)
+        self.set_default_size(500, -1)
         self.set_resizable(False)
-        self.set_position(Gtk.WindowPosition.CENTER)
+        if not is_wayland_session():
+            self.set_position(Gtk.WindowPosition.CENTER)
 
         self._selected_iso: str | None = None
         self._selected_iso_size: int = 0
+        self._last_iso_dir: str | None = (
+            str(Path.home() / "Downloads") if (Path.home() / "Downloads").is_dir() else str(Path.home())
+        )
         self._drives: list[UsbDrive] = []
         self._worker_proc: subprocess.Popen[str] | None = None
         self._is_running: bool = False
@@ -102,6 +117,9 @@ class Win11UsbWindow(Gtk.ApplicationWindow):
         self._build_ui()
 
         self.connect("delete-event", self._on_delete_event)
+
+        if initial_iso and os.path.isfile(initial_iso):
+            self._set_selected_iso(os.path.abspath(initial_iso))
 
         # Initial drive scan + gentle auto-refresh when idle
         self._refresh_drives(preserve_selection=False)
@@ -119,6 +137,7 @@ class Win11UsbWindow(Gtk.ApplicationWindow):
             )
 
     def _load_window_icon(self) -> None:
+        self.set_icon_name("win11-usb-maker")
         icon_path = _find_icon_path()
         if icon_path:
             try:
@@ -170,33 +189,26 @@ class Win11UsbWindow(Gtk.ApplicationWindow):
 
         root.pack_start(Gtk.Separator(orientation=Gtk.Orientation.HORIZONTAL), False, False, 0)
 
-        # --- Field 1: Windows 11 ISO ---
+        # --- Field 1: Windows 11 ISO (uses XDG Desktop Portal via FileChooserNative) ---
         iso_section = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
         iso_lbl = Gtk.Label(label="1. Windows 11 ISO Image", xalign=0)
         iso_lbl.get_style_context().add_class("win11-field-label")
         iso_section.pack_start(iso_lbl, False, False, 0)
 
-        self._iso_chooser = Gtk.FileChooserButton(
-            title="Select Windows 11 ISO Image",
-            action=Gtk.FileChooserAction.OPEN,
+        self._iso_btn = Gtk.Button()
+        iso_btn_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        iso_btn_box.pack_start(
+            Gtk.Image.new_from_icon_name("document-open-symbolic", Gtk.IconSize.BUTTON),
+            False,
+            False,
+            0,
         )
-        iso_filter = Gtk.FileFilter()
-        iso_filter.set_name("Windows ISO Images (*.iso)")
-        iso_filter.add_pattern("*.iso")
-        iso_filter.add_pattern("*.ISO")
-        self._iso_chooser.add_filter(iso_filter)
-
-        all_filter = Gtk.FileFilter()
-        all_filter.set_name("All Files")
-        all_filter.add_pattern("*")
-        self._iso_chooser.add_filter(all_filter)
-
-        downloads_dir = Path.home() / "Downloads"
-        if downloads_dir.is_dir():
-            self._iso_chooser.set_current_folder(str(downloads_dir))
-
-        self._iso_chooser.connect("file-set", self._on_iso_selected)
-        iso_section.pack_start(self._iso_chooser, False, False, 0)
+        self._iso_btn_lbl = Gtk.Label(label="Choose Windows 11 ISO Image…", xalign=0)
+        self._iso_btn_lbl.set_ellipsize(Pango.EllipsizeMode.MIDDLE)
+        iso_btn_box.pack_start(self._iso_btn_lbl, True, True, 0)
+        self._iso_btn.add(iso_btn_box)
+        self._iso_btn.connect("clicked", self._on_choose_iso_clicked)
+        iso_section.pack_start(self._iso_btn, False, False, 0)
 
         self._iso_info_lbl = Gtk.Label(
             label="Choose the Windows 11 .iso file you downloaded from Microsoft.",
@@ -316,16 +328,50 @@ class Win11UsbWindow(Gtk.ApplicationWindow):
 
         self._update_ready_state()
 
-    def _on_iso_selected(self, chooser: Gtk.FileChooserButton) -> None:
-        path = chooser.get_filename()
+    def _on_choose_iso_clicked(self, _btn: Gtk.Button) -> None:
+        # Gtk.FileChooserNative uses xdg-desktop-portal on Fedora (native KDE Dolphin
+        # or GNOME file picker) and falls back cleanly to GTK3's chooser elsewhere.
+        chooser = Gtk.FileChooserNative.new(
+            "Select Windows 11 ISO Image",
+            self,
+            Gtk.FileChooserAction.OPEN,
+            "_Open",
+            "_Cancel",
+        )
+        iso_filter = Gtk.FileFilter()
+        iso_filter.set_name("Windows ISO Images (*.iso)")
+        iso_filter.add_pattern("*.iso")
+        iso_filter.add_pattern("*.ISO")
+        iso_filter.add_mime_type("application/x-cd-image")
+        chooser.add_filter(iso_filter)
+
+        all_filter = Gtk.FileFilter()
+        all_filter.set_name("All Files")
+        all_filter.add_pattern("*")
+        chooser.add_filter(all_filter)
+
+        if self._last_iso_dir and os.path.isdir(self._last_iso_dir):
+            chooser.set_current_folder(self._last_iso_dir)
+
+        response = chooser.run()
+        selected = chooser.get_filename() if response == Gtk.ResponseType.ACCEPT else None
+        chooser.destroy()
+
+        if selected:
+            self._set_selected_iso(selected)
+
+    def _set_selected_iso(self, path: str | None) -> None:
         if path and os.path.isfile(path):
             self._selected_iso = path
             self._selected_iso_size = os.path.getsize(path)
+            self._last_iso_dir = os.path.dirname(path)
             name = os.path.basename(path)
-            self._iso_info_lbl.set_text(f"{name}  •  {format_bytes(self._selected_iso_size)}")
+            self._iso_btn_lbl.set_text(name)
+            self._iso_info_lbl.set_text(f"{path}  •  {format_bytes(self._selected_iso_size)}")
         else:
             self._selected_iso = None
             self._selected_iso_size = 0
+            self._iso_btn_lbl.set_text("Choose Windows 11 ISO Image…")
             self._iso_info_lbl.set_text("Choose the Windows 11 .iso file you downloaded from Microsoft.")
         self._update_ready_state()
 
@@ -403,7 +449,7 @@ class Win11UsbWindow(Gtk.ApplicationWindow):
         self._is_running = True
         self._cancelling = False
 
-        self._iso_chooser.set_sensitive(False)
+        self._iso_btn.set_sensitive(False)
         self._usb_combo.set_sensitive(False)
         self._refresh_btn.set_sensitive(False)
 
@@ -417,7 +463,7 @@ class Win11UsbWindow(Gtk.ApplicationWindow):
         self._progress_bar.set_fraction(0.0)
         self._progress_bar.set_text("0%")
         self._stage_lbl.set_text("Waiting for administrator permission…")
-        self._detail_lbl.set_text("Enter your Linux Mint password when prompted.")
+        self._detail_lbl.set_text(f"Enter your {get_distro_name()} password when prompted.")
         self._progress_box.set_no_show_all(False)
         self._progress_box.show_all()
 
@@ -435,7 +481,8 @@ class Win11UsbWindow(Gtk.ApplicationWindow):
             pkexec_bin = shutil.which("pkexec")
             if not pkexec_bin:
                 self._finish_with_error(
-                    "pkexec (PolicyKit) was not found. Run this app with sudo or install policykit-1."
+                    "pkexec (PolicyKit) was not found. "
+                    f"Install it with: {format_install_hint('polkit')}"
                 )
                 return
             cmd = [pkexec_bin, *helper_cmd]
@@ -569,7 +616,7 @@ class Win11UsbWindow(Gtk.ApplicationWindow):
     def _restore_idle_ui(self) -> None:
         self._is_running = False
         self._cancelling = False
-        self._iso_chooser.set_sensitive(True)
+        self._iso_btn.set_sensitive(True)
         self._refresh_btn.set_sensitive(True)
 
         ctx = self._action_btn.get_style_context()
@@ -650,20 +697,41 @@ class Win11UsbWindow(Gtk.ApplicationWindow):
 
 
 class Win11UsbApp(Gtk.Application):
-    def __init__(self) -> None:
+    def __init__(self, initial_iso: str | None = None) -> None:
         super().__init__(application_id=APP_ID, flags=Gio.ApplicationFlags.NON_UNIQUE)
+        self._initial_iso = initial_iso
         self._window: Win11UsbWindow | None = None
 
     def do_activate(self) -> None:
         if self._window is None:
-            self._window = Win11UsbWindow(self)
+            self._window = Win11UsbWindow(self, initial_iso=self._initial_iso)
         self._window.show_all()
         self._window.present()
 
 
 def main(argv: list[str] | None = None) -> int:
-    app = Win11UsbApp()
-    return app.run(argv if argv is not None else sys.argv)
+    raw_argv = list(sys.argv[1:] if argv is None else argv[1:])
+    parser = argparse.ArgumentParser(
+        prog="win11-usb-maker",
+        description="Create a UEFI & Secure Boot compatible Windows 11 USB drive.",
+    )
+    parser.add_argument(
+        "--version",
+        action="version",
+        version=f"{APP_NAME} {__version__}",
+    )
+    parser.add_argument(
+        "iso",
+        nargs="?",
+        default=None,
+        help="Optional path to a Windows 11 .iso file to pre-select.",
+    )
+    parsed, gtk_remaining = parser.parse_known_args(raw_argv)
+
+    GLib.set_prgname(APP_ID)
+    GLib.set_application_name(APP_NAME)
+    app = Win11UsbApp(initial_iso=parsed.iso)
+    return app.run([sys.argv[0], *gtk_remaining])
 
 
 if __name__ == "__main__":

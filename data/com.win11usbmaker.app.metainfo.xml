@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>com.win11usbmaker.app</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>MIT</project_license>
+  <name>Win11 USB Maker</name>
+  <summary>Create UEFI and Secure Boot compatible Windows 11 USB drives</summary>
+  <description>
+    <p>
+      Win11 USB Maker is a lightweight desktop utility for turning an official
+      Windows 11 ISO image into a bootable UEFI and Secure Boot compatible USB
+      thumb drive in three simple steps.
+    </p>
+    <ul>
+      <li>Automatically hides internal system disks (including Btrfs, LUKS, LVM, and zram) for safety.</li>
+      <li>Splits install.wim files larger than 4 GB into FAT32-compatible .swm chunks using wimlib.</li>
+      <li>Falls back automatically to a dual FAT32 + NTFS layout when needed.</li>
+      <li>Flushes all buffered writes cleanly before telling you the USB stick is safe to unplug.</li>
+    </ul>
+  </description>
+  <launchable type="desktop-id">com.win11usbmaker.app.desktop</launchable>
+  <url type="homepage">https://github.com/thedamartini-bit/win11-usb-maker</url>
+  <url type="bugtracker">https://github.com/thedamartini-bit/win11-usb-maker/issues</url>
+  <developer id="io.github.thedamartini_bit">
+    <name>Win11 USB Maker Contributors</name>
+  </developer>
+  <categories>
+    <category>System</category>
+    <category>Utility</category>
+  </categories>
+  <content_rating type="oars-1.1" />
+  <releases>
+    <release version="1.1.0" date="2026-12-30">
+      <description>
+        <p>Added native Fedora Linux support, RPM packaging, Wayland &amp; XDG portal integration, and Btrfs/LUKS/Atomic root-disk protection.</p>
+      </description>
+    </release>
+    <release version="1.0.0" date="2026-01-01">
+      <description>
+        <p>Initial release of Win11 USB Maker.</p>
+      </description>
+    </release>
+  </releases>
+</component>

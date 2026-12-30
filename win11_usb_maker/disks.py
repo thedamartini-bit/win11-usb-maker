@@ -15,7 +15,11 @@ SYSTEM_MOUNTPOINTS = frozenset(
         "/",
         "/boot",
         "/boot/efi",
+        "/efi",
         "/home",
+        "/var/home",
+        "/sysroot",
+        "/ostree",
         "/usr",
         "/var",
         "/etc",
@@ -27,6 +31,7 @@ SYSTEM_MOUNTPOINTS = frozenset(
 )
 
 INTERNAL_TRANSPORTS = frozenset({"sata", "nvme", "ata", "sas", "virtio", "scsi", "iscsi", "fc"})
+VIRTUAL_DISK_PREFIXES = ("zram", "ram", "loop", "dm-", "md", "sr", "fd", "nbd")
 
 
 @dataclass(frozen=True)
@@ -59,7 +64,7 @@ class UsbDrive:
 
 
 def format_bytes(num_bytes: int) -> str:
-    """Format a byte count using decimal SI units matching Linux Mint / GNOME Disks."""
+    """Format a byte count using decimal SI units matching GNOME Disks / KDE Partition Manager."""
     if num_bytes < 0:
         return "0 B"
     units = ("B", "KB", "MB", "GB", "TB")
@@ -108,48 +113,88 @@ def _collect_mountpoints(node: dict) -> list[str]:
 
 def _has_system_mount(mountpoints: Iterable[str]) -> bool:
     for mp in mountpoints:
-        if mp in SYSTEM_MOUNTPOINTS or mp.startswith("/boot/"):
+        if (
+            mp in SYSTEM_MOUNTPOINTS
+            or mp.startswith("/boot/")
+            or mp.startswith("/sysroot/")
+            or mp.startswith("/ostree/")
+        ):
             return True
     return False
 
 
-def _get_root_disk_names() -> set[str]:
-    """Return the top-level disk name(s) hosting `/` so we never touch the OS disk."""
+def _resolve_backing_disks(source_dev: str) -> set[str]:
+    """Return all underlying whole-disk names backing `source_dev` (supports Btrfs, LUKS, LVM, RAID)."""
     names: set[str] = set()
+    if not source_dev.startswith("/dev/"):
+        return names
+
+    # Primary: `lsblk -s -r -no NAME,TYPE` walks the full inverse dependency tree
+    # (works reliably across Fedora's default LUKS + Btrfs and LVM setups).
     try:
         res = subprocess.run(
-            ["findmnt", "-n", "-o", "SOURCE", "/"],
+            ["lsblk", "-s", "-r", "-no", "NAME,TYPE", source_dev],
             capture_output=True,
             text=True,
             check=False,
         )
-        src = res.stdout.strip()
-        if not src:
-            return names
-        # Strip btrfs subvolume suffix like /dev/nvme0n1p2[/@]
-        if "[" in src:
-            src = src.split("[", 1)[0]
-        if not src.startswith("/dev/"):
-            return names
+        if res.returncode == 0 and res.stdout.strip():
+            for line in res.stdout.splitlines():
+                parts = line.split()
+                if len(parts) >= 2 and parts[1].lower() == "disk":
+                    names.add(parts[0])
+            if names:
+                return names
+    except OSError:
+        return names
 
-        # Walk up pkname chain via lsblk
-        current = src
-        for _ in range(6):
+    # Fallback: walk PKNAME chain manually
+    current = source_dev
+    for _ in range(8):
+        try:
             pk = subprocess.run(
                 ["lsblk", "-no", "PKNAME", current],
                 capture_output=True,
                 text=True,
                 check=False,
             )
-            parent = pk.stdout.strip().splitlines()[0].strip() if pk.stdout.strip() else ""
-            if not parent:
-                base = os.path.basename(os.path.realpath(current))
+        except OSError:
+            break
+        lines = [ln.strip() for ln in pk.stdout.splitlines() if ln.strip()]
+        if not lines:
+            base = os.path.basename(os.path.realpath(current))
+            if base:
                 names.add(base)
-                break
-            names.add(parent)
-            current = f"/dev/{parent}"
-    except OSError:
-        pass
+            break
+        parent = lines[0]
+        names.add(parent)
+        current = f"/dev/{parent}"
+
+    return names
+
+
+def _get_root_disk_names() -> set[str]:
+    """Return the top-level disk name(s) hosting system roots so we never touch the OS disk."""
+    names: set[str] = set()
+    # Check both `/` and `/sysroot` (Fedora Atomic / Silverblue / Kinoite) + `/boot`
+    for target in ("/", "/sysroot", "/boot", "/boot/efi"):
+        try:
+            res = subprocess.run(
+                ["findmnt", "-n", "-o", "SOURCE", target],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+        except OSError:
+            break
+        src = res.stdout.strip()
+        if not src:
+            continue
+        # Strip Btrfs subvolume suffix like /dev/nvme0n1p3[/root] or /dev/mapper/luks-xxx[/home]
+        if "[" in src:
+            src = src.split("[", 1)[0]
+        if src.startswith("/dev/"):
+            names.update(_resolve_backing_disks(src))
     return names
 
 
@@ -190,6 +235,10 @@ def parse_usb_drives(
         name = str(dev.get("name") or "").strip()
         path = str(dev.get("path") or (f"/dev/{name}" if name else "")).strip()
         if not name or not path:
+            continue
+
+        # Explicitly reject virtual/RAM/swap disks (e.g. Fedora's default zram0 swap disk)
+        if name.startswith(VIRTUAL_DISK_PREFIXES):
             continue
 
         if name in protected:

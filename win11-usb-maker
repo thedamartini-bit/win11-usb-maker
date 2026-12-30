@@ -1,15 +1,16 @@
 #!/usr/bin/python3
 """Launcher entry point for Win11 USB Maker."""
 
-import os
 import sys
 from pathlib import Path
 
-# Allow running directly from the source directory or when installed to /usr/lib or /usr/local/lib
+# Allow running directly from source, RPM (/usr/share), DEB (/usr/lib), or /usr/local
 SCRIPT_DIR = Path(__file__).resolve().parent
 for candidate in (
     SCRIPT_DIR,
+    Path("/usr/share/win11-usb-maker"),
     Path("/usr/lib/win11-usb-maker"),
+    Path("/usr/local/share/win11-usb-maker"),
     Path("/usr/local/lib/win11-usb-maker"),
 ):
     if (candidate / "win11_usb_maker" / "app.py").is_file():

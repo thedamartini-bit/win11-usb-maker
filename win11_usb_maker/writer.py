@@ -26,6 +26,7 @@ from pathlib import Path
 if __package__ in (None, ""):
     sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
+from win11_usb_maker import format_install_hint, get_distro_name
 from win11_usb_maker.disks import (
     format_bytes,
     get_block_device_size,
@@ -263,8 +264,8 @@ def _choose_strategy(
 
     raise WriterError(
         "This Windows 11 ISO contains a file larger than 4 GB (install.wim), "
-        "which requires 'wimtools' (recommended) or 'ntfs-3g'. "
-        "Install it on Linux Mint with: sudo apt install wimtools"
+        "which requires wimlib (recommended) or NTFS tools. "
+        f"Install on {get_distro_name()} with: {format_install_hint('wim')}"
     )
 
 
@@ -522,7 +523,7 @@ def create_windows11_usb(
     if missing:
         raise WriterError(
             f"Missing required system tool(s): {', '.join(missing)}. "
-            "Install them with: sudo apt install parted dosfstools wimtools ntfs-3g"
+            f"Install them with: {format_install_hint('all')}"
         )
 
     assert parted_bin and mkfs_vfat_bin and wipefs_bin and mount_bin
@@ -649,16 +650,19 @@ def create_windows11_usb(
 
         if udevadm_bin:
             _run_cmd([udevadm_bin, "settle", "--timeout=10"], cancel, check=False)
-        # Defend against desktop automounters (e.g. Nemo/udisks2) grabbing the new partition
-        time.sleep(0.4)
+        # Defend against desktop automounters (KDE Solid / GNOME udisks2 / Nemo) grabbing the new partition
+        time.sleep(0.5)
         _unmount_device_partitions(dev_real, cancel)
 
         # 5. Mount USB partition(s) and copy Windows 11 files
         boot_mount = tempfile.mkdtemp(prefix="win11-usb-boot-")
-        _run_cmd(
-            [mount_bin, "-t", "vfat", "-o", "utf8,shortname=mixed", part1, boot_mount],
-            cancel,
-        )
+        mount_vfat_cmd = [mount_bin, "-t", "vfat", "-o", "utf8,shortname=mixed", part1, boot_mount]
+        res_vfat = _run_cmd(mount_vfat_cmd, cancel, check=False)
+        if res_vfat.returncode != 0:
+            # Retry once in case a desktop automounter grabbed the partition between settle and mount
+            time.sleep(0.5)
+            _unmount_device_partitions(dev_real, cancel)
+            _run_cmd(mount_vfat_cmd, cancel)
 
         if strategy == "single_fat32_direct":
             _copy_files(
@@ -709,7 +713,14 @@ def create_windows11_usb(
 
         elif strategy == "dual_fat32_ntfs":
             data_mount = tempfile.mkdtemp(prefix="win11-usb-data-")
-            _run_cmd([mount_bin, part2, data_mount], cancel)
+            res_ntfs = _run_cmd([mount_bin, part2, data_mount], cancel, check=False)
+            if res_ntfs.returncode != 0:
+                _unmount_device_partitions(dev_real, cancel)
+                # Fall back to Linux kernel native ntfs3 driver (available on Fedora without ntfs-3g)
+                res_ntfs3 = _run_cmd([mount_bin, "-t", "ntfs3", part2, data_mount], cancel, check=False)
+                if res_ntfs3.returncode != 0:
+                    err = (res_ntfs3.stderr or res_ntfs.stderr or "").strip()
+                    raise WriterError(f"Command failed (mount NTFS): {err}")
 
             boot_bytes = sum(sz for _, sz in boot_files)
             grand_total = boot_bytes + analysis.total_bytes

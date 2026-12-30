@@ -1,14 +1,18 @@
-"""Unit tests for USB drive filtering, ISO analysis, strategy selection, and file copying."""
+"""Unit tests for USB drive filtering, distro detection, ISO analysis, strategy selection, and file copying."""
 
 from __future__ import annotations
 
-import os
 import tempfile
 import unittest
 from pathlib import Path
 
+from win11_usb_maker import (
+    format_install_hint,
+    get_distro_name,
+    is_fedora_like,
+    read_os_release,
+)
 from win11_usb_maker.disks import (
-    UsbDrive,
     format_bytes,
     parse_usb_drives,
     partition_path,
@@ -26,10 +30,53 @@ from win11_usb_maker.writer import (
 )
 
 
+class DistroDetectionTests(unittest.TestCase):
+    def test_fedora_os_release_detection(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            os_rel = Path(tmp) / "os-release"
+            os_rel.write_text(
+                'NAME="Fedora Linux"\n'
+                'VERSION="45 (KDE Plasma Desktop Edition)"\n'
+                "ID=fedora\n"
+                "VERSION_ID=45\n",
+                encoding="utf-8",
+            )
+            parsed = read_os_release(os_rel)
+            self.assertTrue(is_fedora_like(parsed))
+            self.assertEqual(get_distro_name(parsed), "Fedora")
+            self.assertIn("dnf install wimlib-utils", format_install_hint("wim", parsed))
+            self.assertIn("ntfsprogs", format_install_hint("all", parsed))
+            self.assertIn("dnf install polkit", format_install_hint("polkit", parsed))
+
+    def test_mint_os_release_detection(self) -> None:
+        parsed = {
+            "NAME": "Linux Mint",
+            "ID": "linuxmint",
+            "ID_LIKE": "ubuntu debian",
+        }
+        self.assertFalse(is_fedora_like(parsed))
+        self.assertEqual(get_distro_name(parsed), "Linux Mint")
+        self.assertIn("apt install wimtools", format_install_hint("wim", parsed))
+
+
 class DiskDetectionTests(unittest.TestCase):
     def test_filters_only_safe_usb_drives(self) -> None:
         sample = [
-            # Internal NVMe OS disk — MUST be excluded
+            # Fedora zram swap disk — MUST be excluded
+            {
+                "name": "zram0",
+                "path": "/dev/zram0",
+                "size": 8589934592,
+                "model": None,
+                "vendor": None,
+                "tran": None,
+                "rm": True,
+                "hotplug": False,
+                "ro": False,
+                "type": "disk",
+                "mountpoints": ["[SWAP]"],
+            },
+            # Internal NVMe OS disk with LUKS + Btrfs (Fedora default) — MUST be excluded
             {
                 "name": "nvme0n1",
                 "path": "/dev/nvme0n1",
@@ -43,7 +90,16 @@ class DiskDetectionTests(unittest.TestCase):
                 "type": "disk",
                 "children": [
                     {"name": "nvme0n1p1", "mountpoints": ["/boot/efi"]},
-                    {"name": "nvme0n1p2", "mountpoints": ["/"]},
+                    {"name": "nvme0n1p2", "mountpoints": ["/boot"]},
+                    {
+                        "name": "nvme0n1p3",
+                        "children": [
+                            {
+                                "name": "luks-root",
+                                "mountpoints": ["/home", "/"],
+                            }
+                        ],
+                    },
                 ],
             },
             # Internal SATA drive with hotplug=True — MUST be excluded
@@ -72,7 +128,7 @@ class DiskDetectionTests(unittest.TestCase):
                 "hotplug": True,
                 "ro": False,
                 "type": "disk",
-                "children": [{"name": "sdb1", "mountpoints": ["/media/user/MYUSB"]}],
+                "children": [{"name": "sdb1", "mountpoints": ["/run/media/user/MYUSB"]}],
             },
             # USB external enclosure reporting rm=False — MUST be included
             {
@@ -101,12 +157,12 @@ class DiskDetectionTests(unittest.TestCase):
                 "ro": True,
                 "type": "disk",
             },
-            # USB drive booted as live OS (mounted on /) — MUST be excluded
+            # USB drive booted as Fedora Atomic / Silverblue live OS (/sysroot) — MUST be excluded
             {
                 "name": "sde",
                 "path": "/dev/sde",
                 "size": 32000000000,
-                "model": "Mint Live",
+                "model": "Fedora Live",
                 "vendor": "Kingston",
                 "tran": "usb",
                 "rm": True,
@@ -116,7 +172,7 @@ class DiskDetectionTests(unittest.TestCase):
                 "children": [
                     {
                         "name": "sde1",
-                        "children": [{"name": "luks-root", "mountpoints": ["/"]}],
+                        "children": [{"name": "luks-sysroot", "mountpoints": ["/sysroot"]}],
                     }
                 ],
             },
@@ -204,11 +260,11 @@ class IsoAndStrategyTests(unittest.TestCase):
             efi_boot_rel="efi/boot/bootx64.efi",
         )
         self.assertEqual(
-            _choose_strategy(big_wim, "/usr/bin/wimlib-imagex", "/usr/sbin/mkfs.ntfs"),
+            _choose_strategy(big_wim, "/usr/bin/wimlib-imagex", "/usr/bin/mkfs.ntfs"),
             "single_fat32_wimsplit",
         )
         self.assertEqual(
-            _choose_strategy(big_wim, None, "/usr/sbin/mkfs.ntfs"),
+            _choose_strategy(big_wim, None, "/usr/bin/mkfs.ntfs"),
             "dual_fat32_ntfs",
         )
         with self.assertRaises(WriterError):
@@ -223,7 +279,7 @@ class IsoAndStrategyTests(unittest.TestCase):
             efi_boot_rel="efi/boot/bootx64.efi",
         )
         self.assertEqual(
-            _choose_strategy(big_esd, "/usr/bin/wimlib-imagex", "/usr/sbin/mkfs.ntfs"),
+            _choose_strategy(big_esd, "/usr/bin/wimlib-imagex", "/usr/bin/mkfs.ntfs"),
             "dual_fat32_ntfs",
         )
 
